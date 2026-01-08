@@ -60,6 +60,13 @@ spec:
         image: predictive-scaler-controller-app:latest # Use the image you will build locally
         imagePullPolicy: Never # Crucial for Minikube to use local image
         # No ports needed as it's an internal controller
+        env:
+          - name: NAMESPACE
+            value: default
+          - name: HPA_NAME
+            value: ml-predictive-scaler-hpa
+          - name: ML_PREDICT_URL
+            value: http://ml-predictive-scaler-service/predict
         livenessProbe: # Simple liveness probe to check if the container is running
           exec:
             command: ["python", "-c", "import time; time.sleep(1); print('alive')"]

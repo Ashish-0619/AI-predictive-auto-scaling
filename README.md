@@ -24,6 +24,8 @@ Before you begin, ensure you have the following installed:
     kubectl: Kubernetes command-line tool
 
     minikube: Local Kubernetes cluster
+    
+    (Recommended) metrics-server: required for HPA CPU metrics in Minikube
 
     Python 3.8+ and pip
 
@@ -31,22 +33,18 @@ Before you begin, ensure you have the following installed:
 
 1. Project Setup - Get the Files
 
-Create a new directory for your project and save the following content into files with the specified names:
+This repository already contains the demo files:
 
     README.md (this file)
-
     prometheus-grafana-stack.yaml
-
-    ml_model_app.py
-
-    Dockerfile
-
-    requirements.txt
-
     ml-serving-deployment.yaml
-
+    ml-predictive-scaler-hpa.yaml
+    predictive-controller-deployment.yaml
+    ml_model_app.py
     predictive_scaler_controller.py
-
+    Dockerfile
+    Dockerfile.controller
+    requirements.txt
     argocd-application.yaml
 
 2. Start Minikube Cluster
@@ -75,16 +73,17 @@ First, you need to train the simple ML model and build its Docker image.
 
     pip install -r requirements.txt
 
-    Train and Save the ML Model:
-    Run the ml_model_app.py script once. This will generate a predictive_cpu_model.pkl file, which is the trained model. You can stop the script after the file is created.
+    (Optional) Train and Save the ML Model:
+    The app will auto-train on first startup if the model file doesn't exist. If you want to pre-generate it locally:
 
-    python ml_model_app.py
+    python ml_model_app.py # then Ctrl+C after it starts once
 
     Build Docker Image for ML App (into Minikube's Docker daemon):
     Minikube runs its own Docker daemon. To make the image available inside Minikube, you need to point your shell to Minikube's Docker environment before building.
 
     eval $(minikube docker-env)
     docker build -t ml-predictive-scaler-app .
+    docker build -t predictive-scaler-controller-app -f Dockerfile.controller .
     eval $(minikube docker-env -u) # Unset the environment variables after building
 
     This ensures the ml-predictive-scaler-app:latest image is available to Minikube.
@@ -108,11 +107,16 @@ Access Prometheus and Grafana:
 
     Grafana UI: http://<minikube-ip>:30001 (Login: admin / prom-operator)
 
-5. Deploy ML Model Serving Application to Kubernetes
+5. Deploy ML Model Serving Application + HPA to Kubernetes
 
 Apply the Kubernetes manifests for your Flask ML application.
 
 kubectl apply -f ml-serving-deployment.yaml
+kubectl apply -f ml-predictive-scaler-hpa.yaml
+
+(Recommended) Ensure metrics-server is enabled so the HPA can read CPU metrics:
+
+minikube addons enable metrics-server
 
 Verify the deployment:
 
@@ -148,7 +152,7 @@ You can test the internal service from within Minikube (e.g., by exec-ing into a
     Commit the prometheus-grafana-stack.yaml and ml-serving-deployment.yaml files to your newly created Git repository.
 
     Configure Argo CD Application:
-    IMPORTANT: Before applying argocd-application.yaml, open the file and replace <YOUR_GITHUB_USERNAME> with your actual GitHub username (or the full URL to your repository if it's not GitHub).
+    IMPORTANT: Before applying argocd-application.yaml, open the file and replace <YOUR_GITHUB_USERNAME>/<YOUR_REPO_NAME> with your actual repo.
 
     kubectl apply -n argocd -f argocd-application.yaml
 
@@ -162,12 +166,15 @@ This is the Python script that conceptually acts as your custom controller.
 
     pip install kubernetes
 
-    Run the Controller Script:
-    Open a new terminal window (keep Minikube and Argo CD port-forwarding running) and execute the controller script:
+    Run the Controller Script (locally) OR deploy it to the cluster:
 
-    python predictive_scaler_controller.py
+    Local:
+      python predictive_scaler_controller.py
 
-    You will see output indicating that it's "reconciling" the ml-predictive-scaler deployment and making mock calls to the ML model and Prometheus.
+    In-cluster (uses the deployment + RBAC in this repo):
+      kubectl apply -f predictive-controller-deployment.yaml
+
+    You will see output indicating it is fetching predictions and patching the HPA's maxReplicas.
 
 Next Steps & Further Development:
 
